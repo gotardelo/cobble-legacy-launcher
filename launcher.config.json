@@ -1,0 +1,21 @@
+{
+  "launcherName": "Cobble Legacy",
+  "tagline": "Aventura Cobblemon · Fabric 1.21.1",
+  "banner": "assets/banner.svg",
+  "server": {
+    "name": "Cobble Legacy",
+    "address": "ultra-03.bedhosting.com.br",
+    "port": 25536,
+    "autoJoin": true
+  },
+  "discord": {
+    "inviteUrl": "https://discord.gg/PzegbkB7ef",
+    "clientId": ""
+  },
+  "newsUrl": "",
+  "minecraftVersion": "1.21.1",
+  "fabricLoader": "latest",
+  "gameFolder": ".cobble-legacy",
+  "defaultRamMB": 4096,
+  "mods": []
+}

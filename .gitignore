@@ -1,0 +1,10 @@
+node_modules/
+dist/
+
+# Os mods vão só dentro do instalador (.exe), não no repositório
+# (o Cobblemon sozinho passa do limite de 100 MB por arquivo do GitHub).
+modpack/mods/
+modpack/resourcepacks/
+modpack/shaderpacks/
+modpack/manifest.json
+mods-removidos/

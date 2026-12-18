@@ -1,0 +1,22 @@
+{
+  "news": [
+    {
+      "tag": "Novidade",
+      "date": "2026-12-18",
+      "title": "Bem-vindo ao Cobble Legacy!",
+      "body": "O launcher oficial chegou. Entre com sua conta Microsoft ou só com seu nick e clique em Jogar: o launcher baixa tudo sozinho."
+    },
+    {
+      "tag": "Evento",
+      "date": "2026-12-20",
+      "title": "Torneio de inauguração",
+      "body": "Monte seu time e venha batalhar no spawn. Prêmios para os 3 primeiros colocados!"
+    },
+    {
+      "tag": "Dica",
+      "date": "2026-12-18",
+      "title": "Pouca memória? Ajuste a RAM",
+      "body": "Se o jogo travar, aumente a memória no painel ao lado. 4 a 6 GB costumam ser suficientes."
+    }
+  ]
+}

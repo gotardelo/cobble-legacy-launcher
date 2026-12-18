@@ -1,0 +1,61 @@
+{
+  "name": "launcher-mine",
+  "version": "1.0.0",
+  "description": "Launcher oficial do servidor Cobble Legacy (Minecraft Fabric 1.21.1)",
+  "main": "src/main.js",
+  "scripts": {
+    "manifest": "node scripts/build-manifest.js",
+    "prestart": "node scripts/build-manifest.js",
+    "start": "electron .",
+    "predist": "node scripts/build-manifest.js",
+    "dist": "electron-builder --win",
+    "dist:all": "npm run manifest && electron-builder -mwl"
+  },
+  "dependencies": {
+    "@xhayper/discord-rpc": "^1.5.1",
+    "minecraft-launcher-core": "^3.18.2",
+    "msmc": "^5.0.5",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.cobblelegacy.launcher",
+    "productName": "Cobble Legacy",
+    "files": [
+      "src/**/*",
+      "launcher.config.json",
+      "news.json",
+      "build/icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "modpack",
+        "to": "modpack",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "artifactName": "Cobble-Legacy-Setup.${ext}",
+      "shortcutName": "Cobble Legacy",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    },
+    "mac": {
+      "target": "dmg"
+    },
+    "linux": {
+      "target": "AppImage"
+    }
+  },
+  "allowScripts": {
+    "electron@33.4.11": true
+  }
+}
