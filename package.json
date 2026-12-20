@@ -1,18 +1,18 @@
 {
   "name": "launcher-mine",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Launcher oficial do servidor Cobble Legacy (Minecraft Fabric 1.21.1)",
   "main": "src/main.js",
   "scripts": {
     "manifest": "node scripts/build-manifest.js",
     "prestart": "node scripts/build-manifest.js",
     "start": "electron .",
-    "predist": "node scripts/build-manifest.js",
-    "dist": "electron-builder --win",
-    "dist:all": "npm run manifest && electron-builder -mwl"
+    "modpack:publish": "node scripts/publish-modpack.js",
+    "dist": "electron-builder --win --publish never"
   },
   "dependencies": {
     "@xhayper/discord-rpc": "^1.5.1",
+    "electron-updater": "^6.8.11",
     "minecraft-launcher-core": "^3.18.2",
     "msmc": "^5.0.5",
     "three": "^0.187.0"
@@ -31,13 +31,6 @@
       "build/icon.png",
       "package.json"
     ],
-    "extraResources": [
-      {
-        "from": "modpack",
-        "to": "modpack",
-        "filter": ["**/*"]
-      }
-    ],
     "win": {
       "target": "nsis"
     },
@@ -53,7 +46,13 @@
     },
     "linux": {
       "target": "AppImage"
-    }
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://github.com/gotardelo/cobble-legacy-launcher/releases/latest/download"
+      }
+    ]
   },
   "allowScripts": {
     "electron@33.4.11": true

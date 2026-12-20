@@ -17,5 +17,6 @@
   "fabricLoader": "latest",
   "gameFolder": ".cobble-legacy",
   "defaultRamMB": 4096,
+  "modpackUrl": "https://github.com/gotardelo/cobble-legacy-launcher/releases/download/modpack/manifest.json",
   "mods": []
 }

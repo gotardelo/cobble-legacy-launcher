@@ -69,6 +69,9 @@ button, input, a, .accounts li, .news-card { -webkit-app-region: no-drag; }
 .chip-btn:hover { background: rgba(255, 255, 255, .24); }
 .chip-btn:active { transform: scale(.96); }
 .glass-chip .sym { width: 15px; height: 15px; }
+.update-chip.busy #update-icon { animation: spin 1s linear infinite; }
+.update-chip.ready { background: rgba(48, 209, 88, .32); box-shadow: 0 0 0 1px rgba(48, 209, 88, .6) inset, 0 6px 18px rgba(0, 0, 0, .15); }
+.update-chip.ready:hover { background: rgba(48, 209, 88, .45); }
 
 /* ---------- topo ---------- */
 .topbar {

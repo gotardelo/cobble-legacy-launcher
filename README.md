@@ -7,14 +7,28 @@
 Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo**
 (o instalador ainda não tem assinatura digital paga).
 
+O launcher se atualiza sozinho: ao abrir, baixa a versão nova em segundo plano; os mods são
+conferidos toda vez que o jogador clica em **Jogar** (ou no botão **Atualizar**, no topo).
+
 ## Para quem mantém o launcher
 
-- Mods: coloque/tire os `.jar` em `modpack/mods` (eles não vão para o GitHub, só para dentro do `.exe`).
-- Resource packs: `modpack/resourcepacks`. Configurações padrão do jogo: `modpack/defaults/options.txt`
-  (só valem para quem ainda não tem `options.txt`).
-- Gerar o instalador: `npm run dist` → `dist/Cobble-Legacy-Setup.exe`.
-- Publicar nova versão: aumente `version` no `package.json`, gere o instalador e rode
-  `gh release create vX.Y.Z dist/Cobble-Legacy-Setup.exe`. O link de download acima passa a apontar para ela sozinho.
+### Trocar mods, resource packs ou configs (o mais comum)
+1. Coloque/tire os arquivos em `modpack/mods`, `modpack/resourcepacks`, `modpack/shaderpacks` ou `modpack/config`.
+2. Dê dois cliques em **`Publicar modpack.bat`** (ou rode `npm run modpack:publish`).
+
+Pronto: na próxima vez que cada jogador clicar em Jogar (ou em Atualizar), o jogo dele fica igual ao pack —
+o que é novo é baixado, o que mudou é trocado e o que saiu é apagado. Mods que o próprio jogador colocou não são tocados.
+Os arquivos ficam na Release `modpack` do GitHub (não no código).
+
+- `modpack/defaults/options.txt`: configurações padrão do jogo, só para quem ainda não tem `options.txt`.
+- Plugins do servidor não entram aqui: eles rodam só no servidor.
+
+### Lançar uma versão nova do próprio launcher (código, visual)
+1. Aumente `version` no `package.json` (ex.: 1.1.0 → 1.2.0).
+2. `npm run dist`
+3. `gh release create v1.2.0 dist/Cobble-Legacy-Setup.exe dist/Cobble-Legacy-Setup.exe.blockmap dist/latest.yml --latest`
+
+Os launchers já instalados baixam sozinhos e mostram "Versão 1.2.0 pronta · Reiniciar".
 
 ---
 

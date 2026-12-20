@@ -166,14 +166,77 @@ async function enablePacks(root, names, alreadyEnabled) {
   return [...alreadyEnabled, ...fresh];
 }
 
-// Sincroniza a pasta do jogo com o modpack que vem dentro do launcher (modpack/manifest.json).
+// Pega a lista do modpack: primeiro a online (sempre a mais nova); sem internet, a última que baixou;
+// rodando pelo código sem lista online, a da pasta modpack/ do projeto.
+async function loadManifest(root, source, log) {
+  const cacheFile = path.join(root, '.launcher-modpack-manifest.json');
+  const valid = (m) => m && Array.isArray(m.files);
+  if (source.url) {
+    try {
+      const res = await fetch(`${source.url}?t=${Date.now()}`, {
+        headers: { 'User-Agent': 'cobble-legacy-launcher/1.1', 'Cache-Control': 'no-cache' },
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const manifest = await res.json();
+      if (!valid(manifest)) throw new Error('lista inválida');
+      await fsp.writeFile(cacheFile, JSON.stringify(manifest));
+      return { manifest, origin: 'online' };
+    } catch (e) {
+      if (log) log(`[launcher] Não consegui baixar a lista de mods do servidor (${e.message}).`);
+    }
+  }
+  try {
+    const manifest = JSON.parse(await fsp.readFile(cacheFile, 'utf8'));
+    if (valid(manifest)) return { manifest, origin: 'cache' };
+  } catch {
+    // sem lista salva
+  }
+  const local = source.packDir && path.join(source.packDir, 'manifest.json');
+  if (local && fs.existsSync(local)) return { manifest: JSON.parse(await fsp.readFile(local, 'utf8')), origin: 'local' };
+  return null;
+}
+
+// Baixa (ou copia, no modo local) um arquivo do pack e confere a impressão digital antes de pôr no lugar.
+async function fetchPackFile(f, dest, origin, packDir, onBytes) {
+  const tmp = `${dest}.download`;
+  await fsp.mkdir(path.dirname(dest), { recursive: true });
+  let lastErr;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    let counted = 0;
+    try {
+      if (origin !== 'local' && f.url) {
+        await downloadFile(f.url, tmp, (d) => {
+          onBytes(d - counted);
+          counted = d;
+        });
+      } else {
+        await fsp.copyFile(path.join(packDir, f.src || f.path), tmp);
+        onBytes(f.size);
+        counted = f.size;
+      }
+      if ((await sha1File(tmp)) !== f.sha1) throw new Error('arquivo veio corrompido');
+      await fsp.rm(dest, { force: true });
+      await fsp.rename(tmp, dest);
+      return;
+    } catch (e) {
+      lastErr = e;
+      onBytes(-counted);
+      await fsp.rm(tmp, { force: true }).catch(() => {});
+      await fsp.rm(`${tmp}.part`, { force: true }).catch(() => {});
+    }
+  }
+  throw new Error(`Não consegui baixar ${path.basename(f.path)}: ${lastErr.message}`);
+}
+
+// Deixa a pasta do jogo igual ao modpack do servidor (lista online, atualizada pelo "Publicar modpack").
 // - instala o que falta ou mudou; remove o que o launcher instalou antes e saiu do pack;
 // - nunca apaga mods que o próprio jogador colocou;
-// - configs (config/) só são trocadas quando o pack muda, para não desfazer ajustes do jogador.
-async function ensureModpack(root, packDir, status) {
-  const manifestPath = packDir && path.join(packDir, 'manifest.json');
-  if (!manifestPath || !fs.existsSync(manifestPath)) return;
-  const manifest = JSON.parse(await fsp.readFile(manifestPath, 'utf8'));
+// - configs (config/) só são trocadas quando o pack muda, para não desfazer ajustes do jogador;
+// - arquivos "once" (options.txt padrão) só entram se o jogador ainda não tiver.
+async function ensureModpack(root, source, status, log) {
+  const src = typeof source === 'string' ? { packDir: source } : source || {};
+  await fsp.mkdir(root, { recursive: true });
   const stateFile = path.join(root, '.launcher-modpack.json');
   let state = {};
   try {
@@ -181,63 +244,107 @@ async function ensureModpack(root, packDir, status) {
   } catch {
     state = {};
   }
-  // Configurações padrão do servidor (controles, vídeo, som...): só na primeira vez.
-  // Se o jogador já tem options.txt, nunca mexe — ele muda o que quiser depois.
-  const defaultOptions = path.join(packDir, 'defaults', 'options.txt');
-  const options = path.join(root, 'options.txt');
-  if (fs.existsSync(defaultOptions) && !fs.existsSync(options)) {
-    await fsp.mkdir(root, { recursive: true });
-    await fsp.copyFile(defaultOptions, options);
-  }
-
   const installed = state.files || {};
-  const wanted = new Set();
-  const files = manifest.files || [];
 
+  status({ stage: 'mods', text: 'Procurando atualizações do modpack...' });
+  const got = await loadManifest(root, src, log);
+  if (!got) {
+    if (Object.keys(installed).length) return { offline: true, updated: 0, removed: 0 }; // sem internet: joga com o que já tem
+    throw new Error('Não consegui baixar os mods do servidor. Verifique sua internet e tente de novo.');
+  }
+  const { manifest, origin } = got;
+
+  // 1) confere o que já está certo
   status({ stage: 'mods', text: 'Verificando mods do servidor...' });
-  for (let i = 0; i < files.length; i++) {
-    const f = files[i];
-    const rel = String(f.path).replace(/\\/g, '/');
-    if (rel.split('/').includes('..') || path.isAbsolute(rel)) continue;
-    wanted.add(rel);
+  const wanted = new Set();
+  const todo = [];
+  let removed = 0;
+  for (const f of manifest.files) {
+    const rel = String(f.path || '').replace(/\\/g, '/');
+    if (!rel || rel.split('/').includes('..') || path.isAbsolute(rel) || !/^[0-9a-f]{40}$/.test(f.sha1)) continue;
+    if (f.url && !/^https:\/\//.test(f.url)) continue;
     const dest = path.join(root, rel);
+    const once = f.mode === 'once';
+    if (!once) wanted.add(rel);
     const prev = installed[rel];
     let ok = false;
     try {
       const st = await fsp.stat(dest);
-      if (rel.startsWith('config/')) ok = !!prev && prev.sha1 === f.sha1;
+      if (once) ok = true;
+      else if (rel.startsWith('config/')) ok = !!prev && prev.sha1 === f.sha1;
       else if (st.size === f.size) {
         ok = prev && prev.sha1 === f.sha1 && prev.mtimeMs === st.mtimeMs ? true : (await sha1File(dest)) === f.sha1;
       }
     } catch {
       ok = false;
     }
-    if (!ok) {
-      status({ stage: 'mods', text: `Instalando ${path.basename(rel)}...`, current: i + 1, total: files.length });
-      await fsp.mkdir(path.dirname(dest), { recursive: true });
-      await fsp.copyFile(path.join(packDir, rel), dest);
+    if (ok) {
+      if (!once) installed[rel] = { sha1: f.sha1, size: f.size, mtimeMs: (await fsp.stat(dest)).mtimeMs };
+    } else {
+      todo.push({ f: { ...f, path: rel }, dest, once });
     }
-    const st = await fsp.stat(dest);
-    installed[rel] = { sha1: f.sha1, size: f.size, mtimeMs: st.mtimeMs };
   }
 
+  // 2) baixa o que falta (4 de cada vez), com progresso em bytes
+  if (todo.length) {
+    const totalBytes = todo.reduce((s, t) => s + (t.f.size || 0), 0);
+    let doneBytes = 0;
+    let doneFiles = 0;
+    let lastPaint = 0;
+    const paint = (force) => {
+      const now = Date.now();
+      if (!force && now - lastPaint < 150) return;
+      lastPaint = now;
+      const mb = (b) => (b / 1048576).toFixed(0);
+      status({
+        stage: 'mods',
+        text: `Atualizando mods do servidor (${doneFiles}/${todo.length}) · ${mb(doneBytes)} de ${mb(totalBytes)} MB`,
+        current: doneBytes,
+        total: totalBytes,
+      });
+    };
+    paint(true);
+    const queue = [...todo];
+    const worker = async () => {
+      for (let t = queue.shift(); t; t = queue.shift()) {
+        await fetchPackFile(t.f, t.dest, origin, src.packDir, (delta) => {
+          doneBytes += delta;
+          paint();
+        });
+        doneFiles += 1;
+        if (!t.once) installed[t.f.path] = { sha1: t.f.sha1, size: t.f.size, mtimeMs: (await fsp.stat(t.dest)).mtimeMs };
+        if (log) log(`[launcher] Atualizado: ${t.f.path}`);
+        paint(true);
+      }
+    };
+    try {
+      await Promise.all(Array.from({ length: Math.min(4, todo.length) }, worker));
+    } finally {
+      await fsp.writeFile(stateFile, JSON.stringify({ ...state, files: installed }, null, 1));
+    }
+  }
+
+  // 3) remove o que o launcher tinha instalado e saiu do pack
   for (const rel of Object.keys(installed)) {
     if (!wanted.has(rel)) {
       await fsp.rm(path.join(root, rel), { force: true });
       delete installed[rel];
+      removed += 1;
+      if (log) log(`[launcher] Removido (saiu do pack): ${rel}`);
     }
   }
 
-  const packNames = [...new Set(files.filter((f) => f.path.startsWith('resourcepacks/')).map((f) => f.path.split('/')[1]))];
+  const packNames = [...new Set([...wanted].filter((p) => p.startsWith('resourcepacks/')).map((p) => p.split('/')[1]))];
   const enabledPacks = await enablePacks(root, packNames, state.enabledPacks || []);
   await fsp.writeFile(stateFile, JSON.stringify({ files: installed, enabledPacks }, null, 1));
+  return { offline: origin === "cache", updated: todo.length, removed };
 }
 
 async function launchGame({ root, config, settings, authorization, packDir, status, log, onClose }) {
   await fsp.mkdir(root, { recursive: true });
   const javaPath = await ensureJava(root, status);
   const fabricId = await ensureFabric(root, config.minecraftVersion, config.fabricLoader, status);
-  await ensureModpack(root, packDir, status);
+  await ensureModpack(root, { url: config.modpackUrl, packDir }, status, log);
   await ensureMods(root, config.mods, status);
   try {
     await ensureServerListed(root, config.server);

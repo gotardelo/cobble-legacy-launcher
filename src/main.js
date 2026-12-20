@@ -3,7 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const accounts = require('./accounts');
-const { launchGame, defaultRoot } = require('./game');
+const { launchGame, defaultRoot, ensureModpack } = require('./game');
 const { pingServer } = require('./status');
 const { getNews } = require('./news');
 const discord = require('./discord');
@@ -152,6 +152,7 @@ handle('open:mods', async () => {
 
 handle('game:launch', async () => {
   if (gameRunning) throw new Error('O jogo já está aberto.');
+  if (syncing) throw new Error('Aguarde a atualização terminar.');
   gameRunning = true;
   try {
     send('game:status', { stage: 'auth', text: 'Verificando conta...' });
@@ -179,8 +180,68 @@ handle('game:launch', async () => {
   }
 });
 
+// ---------- atualização do próprio launcher ----------
+// Procura versão nova no GitHub ao abrir e a cada 2 h; baixa em segundo plano e avisa na tela.
+// Se o jogador não clicar em "Reiniciar", instala sozinho quando ele fechar o launcher.
+let updater = null;
+let updateReady = null;
+function setupAutoUpdate() {
+  if (!app.isPackaged) return;
+  try {
+    ({ autoUpdater: updater } = require('electron-updater'));
+  } catch {
+    return;
+  }
+  updater.autoDownload = true;
+  updater.autoInstallOnAppQuit = true;
+  updater.on('update-downloaded', (info) => {
+    updateReady = { version: info.version };
+    send('launcher:update', updateReady);
+  });
+  updater.on('download-progress', (p) => send('update:progress', { text: `Baixando launcher novo · ${Math.round(p.percent)}%` }));
+  updater.on('error', () => {});
+  const check = () => updater.checkForUpdates().catch(() => {});
+  check();
+  setInterval(check, 2 * 60 * 60 * 1000);
+}
+handle('launcher:update', () => updateReady);
+handle('launcher:installUpdate', () => {
+  if (!updater || !updateReady) throw new Error('Nenhuma atualização pronta.');
+  if (gameRunning) throw new Error('Feche o Minecraft antes de atualizar o launcher.');
+  setImmediate(() => updater.quitAndInstall(true, true));
+});
+
+// Botão "Atualizar": procura versão nova do launcher e, se não tiver, já atualiza os mods do servidor.
+let syncing = false;
+handle('launcher:checkNow', async () => {
+  if (updateReady) return { launcher: 'ready', version: updateReady.version };
+  if (gameRunning) throw new Error('Feche o Minecraft antes de atualizar.');
+  if (syncing) throw new Error('Já estou atualizando, aguarde.');
+  syncing = true;
+  try {
+    if (updater) {
+      send('update:progress', { text: 'Procurando versão nova...' });
+      const r = await updater.checkForUpdates().catch(() => null);
+      if (r && r.isUpdateAvailable) {
+        await r.downloadPromise;
+        return { launcher: 'ready', version: r.updateInfo.version };
+      }
+    }
+    const mods = await ensureModpack(
+      root,
+      { url: config.modpackUrl, packDir: packDir() },
+      (s) => send('update:progress', { text: s.text }),
+      (line) => send('game:log', line)
+    );
+    return { launcher: 'current', mods };
+  } finally {
+    syncing = false;
+  }
+});
+
 app.whenReady().then(() => {
   createWindow();
+  setupAutoUpdate();
   discord.start(discordCfg.clientId);
   refreshStatus();
   setInterval(refreshStatus, 30000);

@@ -339,6 +339,49 @@ $('btn-mods').addEventListener('click', () => api.openMods());
 $('btn-dir').addEventListener('click', () => api.openGameDir());
 $('btn-discord').addEventListener('click', () => api.openDiscord());
 
+// ---------- botão Atualizar ----------
+// Procura versão nova do launcher; se não tiver, já baixa os mods que mudaram no servidor.
+// Quando o launcher novo está baixado, o botão fica verde: clicar reinicia e instala.
+const upd = { ready: null, busy: false, timer: null };
+function setUpdate(text, mode) {
+  clearTimeout(upd.timer);
+  $("update-label").textContent = text;
+  $("btn-update").classList.toggle("busy", mode === "busy");
+  $("btn-update").classList.toggle("ready", mode === "ready");
+}
+function showLauncherUpdate(u) {
+  if (!u) return;
+  upd.ready = u;
+  setUpdate(`Versão ${u.version} pronta · Reiniciar`, "ready");
+}
+api.onLauncherUpdate(showLauncherUpdate);
+api.launcherUpdate().then((r) => r.ok && showLauncherUpdate(r.data));
+api.onUpdateProgress((p) => {
+  if (upd.busy) setUpdate(String(p.text).replace(/ do (modpack|servidor)/, ""), "busy");
+});
+$("btn-update").addEventListener("click", async () => {
+  if (upd.busy) return;
+  if (upd.ready) {
+    const r = await api.installUpdate();
+    if (!r.ok) showError(r.error);
+    return;
+  }
+  upd.busy = true;
+  setUpdate("Procurando...", "busy");
+  const r = await api.checkUpdates();
+  upd.busy = false;
+  if (!r.ok) {
+    setUpdate("Atualizar");
+    showError(r.error);
+    return;
+  }
+  if (r.data.launcher === "ready") return showLauncherUpdate({ version: r.data.version });
+  const m = r.data.mods || {};
+  const changes = (m.updated || 0) + (m.removed || 0);
+  setUpdate(m.offline ? "Sem internet" : changes ? `Mods atualizados (${changes})` : "Tudo atualizado ✓");
+  upd.timer = setTimeout(() => setUpdate("Atualizar"), 4000);
+});
+
 // ---------- jogar ----------
 $('btn-play').addEventListener('click', async (e) => {
   if (!selectedAccount()) {
